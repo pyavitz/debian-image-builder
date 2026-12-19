@@ -1,7 +1,7 @@
-From 505516e6500f27313c21e4fd0b67f0945dfcc13c Mon Sep 17 00:00:00 2001
+From 33a7399b4b85ca6ec4387adebef29dd3ddf01d49 Mon Sep 17 00:00:00 2001
 From: Ao Xu <ao.xu@amlogic.com>
-Date: Mon, 2 Feb 2026 10:56:14 +0800
-Subject: [PATCH 175/210] drm/meson: add DRM support for S4 series SoCs
+Date: Sat, 19 Dec 2026 14:45:57 -0500
+Subject: [PATCH] drm/meson: add DRM support for S4 series SoCs
 
 This patch series adds DRM support for the Amlogic S4-series SoCs. Compared to the Amlogic G12-series, the S4-series introduces the following changes:
 
@@ -30,13 +30,14 @@ Signed-off-by: Ao Xu <ao.xu@amlogic.com>
  divider, write the VENC to HDMI FIFO at full rate with bit 20 of
  VPU_HDMI_SETTING set, and delay Vsync by one line for the 444 to 420
  line buffer]
+
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
 ---
  drivers/gpu/drm/meson/meson_crtc.c         |  210 ++--
  drivers/gpu/drm/meson/meson_drv.c          |  127 ++-
  drivers/gpu/drm/meson/meson_drv.h          |    7 +
- drivers/gpu/drm/meson/meson_dw_hdmi.c      |  249 ++++-
+ drivers/gpu/drm/meson/meson_dw_hdmi.c      |  248 ++++-
  drivers/gpu/drm/meson/meson_dw_hdmi.h      |  126 +++
  drivers/gpu/drm/meson/meson_encoder_cvbs.c |   10 +
  drivers/gpu/drm/meson/meson_encoder_hdmi.c |   23 +-
@@ -51,7 +52,7 @@ Signed-off-by: Christian Hewitt <christianshewitt@gmail.com>
  drivers/gpu/drm/meson/meson_venc.h         |    4 +-
  drivers/gpu/drm/meson/meson_viu.c          |   28 +-
  drivers/gpu/drm/meson/meson_vpp.c          |   12 +-
- 18 files changed, 1852 insertions(+), 460 deletions(-)
+ 18 files changed, 1852 insertions(+), 459 deletions(-)
 
 diff --git a/drivers/gpu/drm/meson/meson_crtc.c b/drivers/gpu/drm/meson/meson_crtc.c
 index 8b6fb51c8d80..196d551ec5cb 100644
@@ -662,7 +663,7 @@ index be4b0e4df6e1..0333106712a8 100644
  		uint32_t vd1_if0_gen_reg;
  		uint32_t vd1_if0_luma_x0;
 diff --git a/drivers/gpu/drm/meson/meson_dw_hdmi.c b/drivers/gpu/drm/meson/meson_dw_hdmi.c
-index 9dadf733b1e4..88df3c457f15 100644
+index 7c59999200ae..c710fc0531a3 100644
 --- a/drivers/gpu/drm/meson/meson_dw_hdmi.c
 +++ b/drivers/gpu/drm/meson/meson_dw_hdmi.c
 @@ -14,6 +14,7 @@
@@ -673,7 +674,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  
  #include <drm/bridge/dw_hdmi.h>
  #include <drm/drm_atomic_helper.h>
-@@ -90,29 +91,6 @@
+@@ -90,31 +91,9 @@
   * - CEC Management
   */
  
@@ -687,7 +688,9 @@ index 9dadf733b1e4..88df3c457f15 100644
 -#define HDMITX_DWC_ADDR_REG	0x10
 -#define HDMITX_DWC_DATA_REG	0x14
 -#define HDMITX_DWC_CTRL_REG	0x18
--
+ /* Last DWC register; direct layouts place the TOP block at offset 0x8000. */
+ #define HDMITX_DWC_MAX_REGISTER	0x7e12
+ 
 -/* HHI Registers */
 -#define HHI_MEM_PD_REG0		0x100 /* 0x40 */
 -#define HHI_HDMI_CLK_CNTL	0x1cc /* 0x73 */
@@ -703,7 +706,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  static DEFINE_SPINLOCK(reg_lock);
  
  enum meson_venc_source {
-@@ -184,6 +162,39 @@ static unsigned int dw_hdmi_g12a_top_read(struct meson_dw_hdmi *dw_hdmi,
+@@ -186,6 +165,39 @@ static unsigned int dw_hdmi_g12a_top_read(struct meson_dw_hdmi *dw_hdmi,
  	return readl(dw_hdmi->hdmitx + HDMITX_TOP_G12A_OFFSET + (addr << 2));
  }
  
@@ -743,7 +746,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  static inline void dw_hdmi_top_write(struct meson_dw_hdmi *dw_hdmi,
  				     unsigned int addr, unsigned int data)
  {
-@@ -207,6 +218,35 @@ static inline void dw_hdmi_g12a_top_write(struct meson_dw_hdmi *dw_hdmi,
+@@ -209,6 +221,35 @@ static inline void dw_hdmi_g12a_top_write(struct meson_dw_hdmi *dw_hdmi,
  	writel(data, dw_hdmi->hdmitx + HDMITX_TOP_G12A_OFFSET + (addr << 2));
  }
  
@@ -779,7 +782,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  /* Helper to change specific bits in PHY registers */
  static inline void dw_hdmi_top_write_bits(struct meson_dw_hdmi *dw_hdmi,
  					  unsigned int addr,
-@@ -248,6 +288,38 @@ static unsigned int dw_hdmi_g12a_dwc_read(struct meson_dw_hdmi *dw_hdmi,
+@@ -250,6 +291,38 @@ static unsigned int dw_hdmi_g12a_dwc_read(struct meson_dw_hdmi *dw_hdmi,
  	return readb(dw_hdmi->hdmitx + addr);
  }
  
@@ -818,7 +821,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  static inline void dw_hdmi_dwc_write(struct meson_dw_hdmi *dw_hdmi,
  				     unsigned int addr, unsigned int data)
  {
-@@ -271,6 +343,34 @@ static inline void dw_hdmi_g12a_dwc_write(struct meson_dw_hdmi *dw_hdmi,
+@@ -273,6 +346,34 @@ static inline void dw_hdmi_g12a_dwc_write(struct meson_dw_hdmi *dw_hdmi,
  	writeb(data, dw_hdmi->hdmitx + addr);
  }
  
@@ -853,7 +856,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  /* Bridge */
  
  /* Setup PHY bandwidth modes */
-@@ -344,6 +444,28 @@ static void meson_hdmi_phy_setup_mode(struct meson_dw_hdmi *dw_hdmi,
+@@ -346,6 +447,28 @@ static void meson_hdmi_phy_setup_mode(struct meson_dw_hdmi *dw_hdmi,
  			regmap_write(priv->hhi, HHI_HDMI_PHY_CNTL3, 0x2ab0ff3b);
  			regmap_write(priv->hhi, HHI_HDMI_PHY_CNTL5, 0x00000003);
  		}
@@ -882,7 +885,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  	}
  }
  
-@@ -351,13 +473,23 @@ static inline void meson_dw_hdmi_phy_reset(struct meson_dw_hdmi *dw_hdmi)
+@@ -353,13 +476,23 @@ static inline void meson_dw_hdmi_phy_reset(struct meson_dw_hdmi *dw_hdmi)
  {
  	struct meson_drm *priv = dw_hdmi->priv;
  
@@ -911,7 +914,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  
  	mdelay(2);
  }
-@@ -407,7 +539,10 @@ static int dw_hdmi_phy_init(struct dw_hdmi *hdmi, void *data,
+@@ -409,7 +542,10 @@ static int dw_hdmi_phy_init(struct dw_hdmi *hdmi, void *data,
  	meson_hdmi_phy_setup_mode(dw_hdmi, mode, mode_is_420);
  
  	/* Disable clock, fifo, fifo_wr */
@@ -923,7 +926,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  
  	dw_hdmi_set_high_tmds_clock_ratio(hdmi, display);
  
-@@ -460,8 +595,15 @@ static void dw_hdmi_phy_disable(struct dw_hdmi *hdmi,
+@@ -462,8 +598,15 @@ static void dw_hdmi_phy_disable(struct dw_hdmi *hdmi,
  	DRM_DEBUG_DRIVER("\n");
  
  	/* Fallback to init mode */
@@ -941,7 +944,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  }
  
  static enum drm_connector_status dw_hdmi_read_hpd(struct dw_hdmi *hdmi,
-@@ -583,23 +725,36 @@ static const struct meson_dw_hdmi_data meson_dw_hdmi_g12a_data = {
+@@ -585,23 +728,36 @@ static const struct meson_dw_hdmi_data meson_dw_hdmi_g12a_data = {
  	.cntl1_init = PHY_CNTL1_INIT,
  };
  
@@ -985,7 +988,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  		writel_bits_relaxed(BIT(15), BIT(15),
  				    meson_dw_hdmi->hdmitx + HDMITX_TOP_CTRL_REG);
  		writel_bits_relaxed(BIT(15), BIT(15),
-@@ -619,8 +774,15 @@ static void meson_dw_hdmi_init(struct meson_dw_hdmi *meson_dw_hdmi)
+@@ -621,8 +777,15 @@ static void meson_dw_hdmi_init(struct meson_dw_hdmi *meson_dw_hdmi)
  	meson_dw_hdmi->data->top_write(meson_dw_hdmi, HDMITX_TOP_BIST_CNTL, BIT(12));
  
  	/* Setup PHY */
@@ -1003,7 +1006,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  
  	/* Enable HDMI-TX Interrupt */
  	meson_dw_hdmi->data->top_write(meson_dw_hdmi, HDMITX_TOP_INTR_STAT_CLR,
-@@ -730,10 +892,13 @@ static int meson_dw_hdmi_bind(struct device *dev, struct device *master,
+@@ -732,10 +895,13 @@ static int meson_dw_hdmi_bind(struct device *dev, struct device *master,
  	dw_plat_data->ycbcr_420_allowed = true;
  	dw_plat_data->disable_cec = true;
  	dw_plat_data->output_port = 1;
@@ -1018,7 +1021,7 @@ index 9dadf733b1e4..88df3c457f15 100644
  		dw_plat_data->use_drm_infoframe = true;
  
  	platform_set_drvdata(pdev, meson_dw_hdmi);
-@@ -838,6 +1003,8 @@ static const struct of_device_id meson_dw_hdmi_of_table[] = {
+@@ -840,6 +1006,8 @@ static const struct of_device_id meson_dw_hdmi_of_table[] = {
  	  .data = &meson_dw_hdmi_gxl_data },
  	{ .compatible = "amlogic,meson-g12a-dw-hdmi",
  	  .data = &meson_dw_hdmi_g12a_data },
@@ -3466,5 +3469,5 @@ index 5df1957c8e41..92e7d26abaa8 100644
  	writel_relaxed(0, priv->io_base + _REG(VPP_OSD_SC_CTRL0));
  	writel_relaxed(0, priv->io_base + _REG(VPP_OSD_VSC_CTRL0));
 -- 
-2.43.0
+2.53.0
 
