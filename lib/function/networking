@@ -66,8 +66,10 @@ cat <<EOF > /etc/udev/rules.d/usb_modeswitch.rules
 ATTR{idVendor}=="0bda", ATTR{idProduct}=="1a2b", RUN+="/usr/sbin/usb_modeswitch -K -v 0bda -p 1a2b"
 EOF
 if [[ "$BOARD" == "khadasvim4" ]]; then
+	# ieee80211 phy0: brcmf_p2p_create_p2pdev: timeout occurred
+	# ieee80211 phy0: brcmf_cfg80211_add_iface: add iface p2p-dev-wlan0 type 10 failed: err=-5
 	cat <<EOF > /etc/modprobe.d/brcmfmac-wireless.conf
-options brcmfmac feature_disable=2 roamoff=1 p2pon=0
+options brcmfmac feature_disable=16
 EOF
 fi
 }
