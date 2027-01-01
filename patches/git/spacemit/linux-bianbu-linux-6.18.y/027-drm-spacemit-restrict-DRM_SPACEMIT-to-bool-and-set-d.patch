@@ -1,0 +1,65 @@
+From 93f43c3d8a2351e4764119def6306f5b134c1cb8 Mon Sep 17 00:00:00 2001
+From: Patrick Yavitz <pyavitz@gmail.com>
+Date: Fri, 1 Jan 2027 10:39:58 -0500
+Subject: [PATCH] drm/spacemit: restrict DRM_SPACEMIT to bool and set default y
+ for K1X
+
+Building DRM_SPACEMIT as a loadable module (=m) fails at link time with
+multiple definitions of init_module because several sub-drivers
+(spacemit_drm.c, spacemit_wb.c, spacemit_dsi_drv.c, spacemit_dphy_drv.c)
+each register their own module init calls while being linked into a
+single composite object.
+
+Change DRM_SPACEMIT from tristate to bool, require built-in DRM=y, and
+drop the unreachable GKI_FIX_WORKAROUND conditional select so Kconfig
+or external config scripts cannot downgrade the driver to =m. Additionally,
+set sensible defaults for SOC_SPACEMIT_K1X, SPACEMIT_MIPI_PANEL, and
+SPACEMIT_HDMI.
+
+Signed-off-by: Patrick Yavitz <pyavitz@gmail.com>
+---
+ drivers/gpu/drm/spacemit/Kconfig | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/spacemit/Kconfig b/drivers/gpu/drm/spacemit/Kconfig
+index f213b5860..4d3a8d054 100644
+--- a/drivers/gpu/drm/spacemit/Kconfig
++++ b/drivers/gpu/drm/spacemit/Kconfig
+@@ -1,7 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0
+ 
+ config DRM_SPACEMIT
+-	tristate "DRM Support for Spacemit"
++	bool "DRM Support for Spacemit"
+ 	select DRM_KMS_HELPER
+ 	select DRM_GEM_CMA_HELPER
+ 	select DRM_KMS_CMA_HELPER
+@@ -11,21 +11,22 @@ config DRM_SPACEMIT
+ 	select VIDEOMODE_HELPERS
+ 	select BACKLIGHT_CLASS_DEVICE
+ 	select DRM_CLIENT_SELECTION
+-	select GKI_FIX_WORKAROUND if DRM_SPACEMIT=m
+ 	depends on DRM
+-	default n
++	default y if SOC_SPACEMIT_K1X
+ 	help
+ 	  Choose this option if you have a Spacemit soc chipsets.
+ 	  This driver provides Spacemit kernel mode
+-	  setting and buffer management. If M is selected the module will be called spacemit-drm.
++	  setting and buffer management.
+ 
+ config SPACEMIT_MIPI_PANEL
+ 	tristate "MIPI Panel Support For Spacemit"
+ 	depends on DRM_SPACEMIT
++	default y if DRM_SPACEMIT
+ 
+ config SPACEMIT_HDMI
+ 	tristate "HDMI Support For Spacemit"
+ 	depends on DRM_SPACEMIT
++	default y if DRM_SPACEMIT
+ 
+ config DRM_LT8911EXB
+ 	tristate "Lontium LT8911EXB DSI to eDP"
+-- 
+2.53.0
+
