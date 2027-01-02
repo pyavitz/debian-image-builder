@@ -1,0 +1,44 @@
+From 8c2386ea87db1bd23d6ef048c46e79ee290304d6 Mon Sep 17 00:00:00 2001
+From: Patrick Yavitz <pyavitz@gmail.com>
+Date: Sat, 2 Jan 2027 12:25:03 -0500
+Subject: [PATCH] power: reset: spacemit-p1: register handlers with priority
+ 255
+
+Use devm_register_sys_off_handler() with priority 255 instead of the
+default priority wrappers so the SpacemiT P1 PMIC power-off and
+restart handlers take precedence over SBI SRST firmware calls when
+booting on top of vendor OpenSBI/U-Boot.
+
+Signed-off-by: Patrick Yavitz <pyavitz@gmail.com>
+---
+ drivers/power/reset/spacemit-p1-reboot.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/power/reset/spacemit-p1-reboot.c b/drivers/power/reset/spacemit-p1-reboot.c
+index c0454b547..dc82331b7 100644
+--- a/drivers/power/reset/spacemit-p1-reboot.c
++++ b/drivers/power/reset/spacemit-p1-reboot.c
+@@ -53,13 +53,17 @@ static int spacemit_p1_reboot_probe(struct platform_device *pdev)
+ 	if (!regmap)
+ 		return -ENODEV;
+ 
+-	ret = devm_register_power_off_handler(dev, &spacemit_p1_pwroff_handler,
+-					      regmap);
++	ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF,
++					    255,
++					    &spacemit_p1_pwroff_handler,
++					    regmap);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret,
+ 				     "Failed to register power off handler\n");
+ 
+-	ret = devm_register_restart_handler(dev, spacemit_p1_restart_handler,
++	ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_RESTART,
++					    255,
++					    &spacemit_p1_restart_handler,
+ 					    regmap);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret,
+-- 
+2.53.0
+
